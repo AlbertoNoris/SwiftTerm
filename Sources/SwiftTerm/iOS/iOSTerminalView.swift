@@ -1367,8 +1367,15 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         let displayBuffer = terminal.displayBuffer
         contentSize = CGSize (width: CGFloat (displayBuffer.cols) * cellDimension.width,
                               height: CGFloat (displayBuffer.lines.count) * cellDimension.height)
-        //contentOffset = CGPoint (x: 0, y: CGFloat (displayBuffer.lines.count-displayBuffer.rows)*cellDimension.height)
-        contentOffset = CGPoint (x: 0, y: CGFloat (displayBuffer.lines.count-displayBuffer.rows)*cellDimension.height)
+        // Nepsis fork: only auto-snap the viewport to the newest row when the
+        // user is NOT currently scrolled up through history. Otherwise leave
+        // `contentOffset` alone so host-managed sticky-bottom logic can hold
+        // the user's position while streamed output arrives below the
+        // viewport. `terminal.userScrolling` is set/cleared by the host's
+        // UIScrollViewDelegate in response to drag/deceleration events.
+        if !terminal.userScrolling {
+            contentOffset = CGPoint (x: 0, y: CGFloat (displayBuffer.lines.count-displayBuffer.rows)*cellDimension.height)
+        }
         //Xscroller.doubleValue = scrollPosition
         //Xscroller.knobProportion = scrollThumbsize
     }

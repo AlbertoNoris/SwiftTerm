@@ -422,7 +422,14 @@ open class Terminal {
     var refreshEnd = -1
     var scrollInvariantRefreshStart = Int.max
     var scrollInvariantRefreshEnd = -1
-    var userScrolling = false
+    /// When `true`, the terminal's viewport (`yDisp`) is frozen and will not
+    /// auto-follow incoming output. Hosts set this when the user has scrolled
+    /// away from the bottom of the buffer, so that streamed output accumulates
+    /// below the visible area without snapping the view to the newest line.
+    /// Upstream keeps this `internal`; the Nepsis fork exposes it so iOS hosts
+    /// can wire it to UIScrollView drag state. See
+    /// https://github.com/migueldeicaza/SwiftTerm/pull/530 for context.
+    public var userScrolling = false
     var lineFeedMode = false
     
     // We do not implement smooth scrolling here, dubious value, but
