@@ -229,6 +229,14 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     var trueColors: [Attribute.Color:UIColor] = [:]
     var transparent = TTColor.transparent ()
     private var lastLayoutBounds: CGRect = .zero
+
+    /// Nepsis fork: snapshot of `buffer.linesTop` from the previous
+    /// `updateScroller()` invocation. When the user is scrolled back and
+    /// the scrollback buffer overflows, we use the delta between the
+    /// current and previous values to shift `contentOffset` so the user
+    /// keeps viewing the same rendered content (instead of watching the
+    /// circular buffer rotate underneath a frozen scroll position).
+    private var nepsisLastObservedLinesTop: Int = 0
     
     // UITextInput support starts
     public lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer (textInput: self) // TerminalInputTokenizer()
@@ -1365,6 +1373,19 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     func updateScroller ()
     {
         let displayBuffer = terminal.displayBuffer
+
+        // Nepsis fork: compute the number of lines evicted from the top of the
+        // circular scrollback since the last `updateScroller` call. When the
+        // scrollback cap is reached the buffer rotates — old index 0 drops,
+        // every line shifts forward by one index — and `Terminal.scroll()`
+        // decrements `yDisp` to keep the Mac draw path stable. iOS draws from
+        // `contentOffset.y / cellHeight` instead of from `yDisp`, so we need
+        // to shift `contentOffset` down by the same amount here, or the user
+        // will see the buffer rotate underneath a frozen scroll position.
+        let currentLinesTop = displayBuffer.linesTop
+        let evictedSinceLast = max(0, currentLinesTop - nepsisLastObservedLinesTop)
+        nepsisLastObservedLinesTop = currentLinesTop
+
         contentSize = CGSize (width: CGFloat (displayBuffer.cols) * cellDimension.width,
                               height: CGFloat (displayBuffer.lines.count) * cellDimension.height)
         // Nepsis fork: only auto-snap the viewport to the newest row when the
@@ -1375,6 +1396,17 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         // UIScrollViewDelegate in response to drag/deceleration events.
         if !terminal.userScrolling {
             contentOffset = CGPoint (x: 0, y: CGFloat (displayBuffer.lines.count-displayBuffer.rows)*cellDimension.height)
+        } else if evictedSinceLast > 0 && !isTracking && !isDecelerating {
+            // Nepsis fork: compensate for scrollback eviction while the user
+            // is scrolled up but not actively dragging. Shifting contentOffset
+            // during active touch would fight UIKit's pan delta, so we skip
+            // the adjustment in that window and let it catch up on the next
+            // `updateScroller` after the drag/decel ends. The net effect: if
+            // the user releases somewhere mid-history and Claude Code streams
+            // hundreds of lines past the scrollback cap, their viewport stays
+            // pinned to the same rendered content instead of drifting.
+            let shift = CGFloat(evictedSinceLast) * cellDimension.height
+            contentOffset = CGPoint(x: 0, y: max(0, contentOffset.y - shift))
         }
         //Xscroller.doubleValue = scrollPosition
         //Xscroller.knobProportion = scrollThumbsize
